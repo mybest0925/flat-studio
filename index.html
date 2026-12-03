@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<link rel="apple-touch-icon" href="data:,">
+<title>도식화 스튜디오 GPT</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: one column of work steps (사진 → 도식화 → 고치기 → 저장), the drawing sheet framed like pattern paper */
+:root {
+  --bg: #f3f4f1; --surface: #ffffff; --fg: #1c1f22; --muted: #5d646b; --line: #d8dbd5;
+  --accent: #2b4a78; --accent-fg: #ffffff; --accent-soft: #e3e9f3; --warn: #9a3b1d; --ok: #2f6b3a;
+  --grid: #e6e8e2;
+  --font-body: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #16191c; --surface: #1f2327; --fg: #eceeea; --muted: #a3aab0; --line: #343a40;
+  --accent: #8fb0e3; --accent-fg: #10161f; --accent-soft: #243246; --warn: #f0a084; --ok: #8fd39b; --grid: #262b30; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #16191c; --surface: #1f2327; --fg: #eceeea; --muted: #a3aab0; --line: #343a40;
+  --accent: #8fb0e3; --accent-fg: #10161f; --accent-soft: #243246; --warn: #f0a084; --ok: #8fd39b; --grid: #262b30; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; display: grid; gap: 18px; }
+header h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); }
+.step { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.step h2 { margin: 0; font-size: 1.1rem; display: flex; gap: 10px; align-items: baseline; }
+.step h2 .n { font-family: var(--font-mono); font-size: .8rem; color: var(--accent); letter-spacing: .06em; }
+.hint { margin: 0; color: var(--muted); font-size: .92rem; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.slot { position: relative; border: 1.5px dashed var(--line); border-radius: 12px; aspect-ratio: 3/4; max-width: 100%; display: grid; place-items: center; text-align: center; color: var(--muted); overflow: hidden; background: var(--bg); }
+.slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.slot label { cursor: pointer; padding: 10px; display: grid; gap: 4px; z-index: 1; width: 100%; height: 100%; place-content: center; }
+.slot.has label { background: linear-gradient(transparent 55%, rgba(0,0,0,.55)); color: #fff; place-content: end center; padding-bottom: 10px; }
+.slot strong { font-size: 1rem; color: inherit; }
+.slot .x { position: absolute; top: 6px; right: 6px; z-index: 2; }
+.slot input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.field { display: grid; gap: 6px; }
+.field label { font-weight: 500; font-size: .95rem; }
+input[type=text], input[type=password], textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
+textarea { min-height: 84px; resize: vertical; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button { font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 10px 16px; cursor: pointer; min-height: 44px; }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 700; }
+button.small { padding: 4px 10px; min-height: 32px; font-size: .85rem; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { border-radius: 10px; padding: 10px 12px; background: var(--accent-soft); font-size: .95rem; }
+.status.err { background: transparent; border: 1px solid var(--warn); color: var(--warn); }
+.status.ok { background: transparent; border: 1px solid var(--ok); color: var(--ok); }
+.sheet-frame { border: 1px solid var(--line); border-radius: 12px; overflow: auto; background-color: var(--bg); background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 14px 14px; padding: 10px; }
+.sheet { background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; }
+.sheet.zoom { width: 220%; }
+.sheet svg { display: block; width: 100%; height: auto; }
+.versions { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.versions button { font-family: var(--font-mono); padding: 4px 12px; min-height: 34px; flex: none; }
+.versions button[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.summary { margin: 0; font-size: .95rem; }
+.tag { font-family: var(--font-mono); font-size: .78rem; color: var(--muted); }
+.list { display: grid; gap: 8px; }
+.item { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 0; }
+.item .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details summary { cursor: pointer; color: var(--muted); }
+pre.json { max-height: 260px; overflow: auto; font-size: .75rem; background: var(--bg); padding: 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+@media (prefers-reduced-motion: no-preference) { .busy::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+<style>[hidden]{display:none!important} body{margin:0} img{max-width:100%}</style>
+</head><body>
+
+<div class="wrap">
+  <header>
+    <h1>도식화 스튜디오 <span class="tag">GPT</span></h1>
+    <p>옷 사진을 올리면 GPT가 공장용 도식화를 그려요. 고칠 점을 글로 적으면 다시 그려요.</p>
+  </header>
+
+  <section class="step" aria-labelledby="h0">
+    <h2 id="h0"><span class="n">0</span>GPT 키 넣기</h2>
+    <p class="hint">OpenAI에서 만든 키(sk-로 시작)를 한 번만 넣으면 돼요. 키는 이 기기 안에만 저장되고 OpenAI 말고는 어디에도 보내지 않아요.</p>
+    <div class="field"><label for="key">키</label><input type="password" id="key" autocomplete="off" placeholder="sk-..."></div>
+    <div class="field"><label for="model">모델 이름 (보통 그대로 두세요)</label><input type="text" id="model" autocomplete="off"></div>
+    <div class="row"><button class="primary" id="keySave" type="button">키 저장</button><button id="keyClear" type="button">키 지우기</button></div>
+    <div class="status" id="keyStatus" hidden></div>
+  </section>
+
+  <section class="step" aria-labelledby="h1">
+    <h2 id="h1"><span class="n">1</span>옷 사진 올리기</h2>
+    <p class="hint">앞, 뒤 사진은 꼭 넣어 주세요. 허리나 주머니를 가까이 찍은 사진이 있으면 더 정확해져요.</p>
+    <div class="photos" id="photos"></div>
+    <div class="field"><label for="name">옷 이름</label><input type="text" id="name" placeholder="예: 베이지 골덴 와이드 팬츠"></div>
+    <div class="field"><label for="memo">알려 줄 점 (안 써도 돼요)</label><textarea id="memo" placeholder="예: 앞 주머니 없음, 밑단 삼봉, 끈 구멍은 나나인치"></textarea></div>
+    <div class="row">
+      <button class="primary" id="drawBtn" type="button">도식화 그리기</button>
+      <button id="stopBtn" type="button" hidden>멈추기</button>
+    </div>
+    <div class="status" id="status" hidden></div>
+  </section>
+
+  <section class="step" aria-labelledby="h2">
+    <h2 id="h2"><span class="n">2</span>도식화</h2>
+    <div class="row" style="justify-content:space-between">
+      <div class="versions" id="versions" role="group" aria-label="버전"></div>
+      <button class="small" id="zoomBtn" type="button">크게 보기</button>
+    </div>
+    <p class="summary" id="summary"></p>
+    <div class="sheet-frame"><div class="sheet" id="sheet"></div></div>
+  </section>
+
+  <section class="step" aria-labelledby="h3">
+    <h2 id="h3"><span class="n">3</span>고칠 점 적기</h2>
+    <p class="hint">말로 하듯 적어 주세요. 예: "뒷주머니를 조금 아래로", "밑단 스티치 한 줄로", "허리끈을 더 길게"</p>
+    <div class="field"><label for="fix">고칠 점</label><textarea id="fix" placeholder="고칠 점을 적어 주세요"></textarea></div>
+    <div class="row"><button class="primary" id="fixBtn" type="button">고쳐서 다시 그리기</button></div>
+  </section>
+
+  <section class="step" aria-labelledby="h4">
+    <h2 id="h4"><span class="n">4</span>저장하기</h2>
+    <p class="hint">PDF는 A4 가로 한 장이에요. 공장에 보낼 때 쓰세요.</p>
+    <div class="row">
+      <button id="pdfBtn" type="button">PDF (A4)</button>
+      <button id="pngBtn" type="button">그림 (PNG)</button>
+      <button id="svgBtn" type="button">선 그림 (SVG)</button>
+      <button id="saveBtn" type="button">내 목록에 보관</button>
+    </div>
+    <div class="status" id="saveStatus" hidden></div>
+  </section>
+
+  <section class="step" aria-labelledby="h5">
+    <h2 id="h5"><span class="n">5</span>내 도식화</h2>
+    <p class="hint" id="listHint">보관한 도식화가 여기에 나와요. 이 기기에만 보관돼요 (아이패드와 폰은 따로예요).</p>
+    <div class="list" id="list"></div>
+  </section>
+
+  <details>
+    <summary>옷 설명 파일 보기 (작업용)</summary>
+    <pre class="json" id="json"></pre>
+  </details>
+</div>
+
+<script id="example" type="application/json">{"product_id":"SYNTHETIC-SHORTS","version":"EXAMPLE","title":"Synthetic shorts (flat_draw example)","description":"Made-up garment for tests and as a starting template. Not a real product.","seed":7,"views":[{"id":"front","label":[400,760],"outline":[[[200,690],[215,400],[240,200],[250,120],[255,80]],[[255,80],[400,84],[545,80]],[[545,80],[550,120],[560,200],[585,400],[600,690]],[[600,690],[420,700]],[[420,700],[410,560],[400,430]],[[400,430],[390,560],[380,700]],[[380,700],[200,690]]],"band":{"top":[[255,80],[400,84],[545,80]],"seam":[[250,130],[400,138],[550,130]],"keep":[385,415]},"center":[[[400,138],[400,300],[400,430]]],"pleats":[{"points":[[320,136],[318,200],[312,300]],"weight":"detail"}],"drapes":[[[300,450],[298,560],[295,660]],[[500,450],[502,560],[505,660]]],"seams":{"L-pocket":[[252,133],[262,180],[275,230]],"R-pocket":[[548,133],[538,180],[525,230]]},"belt_loops":{"boxes":[[300,312,132,178],[488,500,132,178]],"spec":"T01","stitched":true,"stitch_spec":"S04"},"cords":[[[392,112],[388,140],[388,220]],[[408,112],[412,140],[412,222]]],"hems":[{"hem":[[200,690],[380,700]],"left":[[200,690],[215,400]],"right":[[400,430],[390,560],[380,700]],"spec":"S01","process":"삼봉","group":"L"},{"hem":[[420,700],[600,690]],"left":[[400,430],[410,560],[420,700]],"right":[[585,400],[600,690]],"spec":"S01","process":"삼봉","group":"R"}],"callouts":[{"text":"밑단","at":[110,640],"to":[[230,688]],"spec":"S01"},{"text":"벨트고리","at":[690,120],"to":[[500,160]],"spec":"T01"}]},{"id":"back","label":[1100,760],"outline":[[[900,690],[915,400],[940,200],[950,120],[955,80]],[[955,80],[1100,84],[1245,80]],[[1245,80],[1250,120],[1260,200],[1285,400],[1300,690]],[[1300,690],[1120,700]],[[1120,700],[1110,560],[1100,430]],[[1100,430],[1090,560],[1080,700]],[[1080,700],[900,690]]],"band":{"top":[[955,80],[1100,84],[1245,80]],"seam":[[950,130],[1100,136],[1250,130]]},"center":[[[1100,136],[1100,300],[1100,430]]],"belt_loops":{"boxes":[[1000,1012,132,178],[1188,1200,132,178]],"spec":"T01","stitched":true,"stitch_spec":"S04"},"patch_pocket":{"body":[[1130,200],[1131,230],[1133,260],[1135,290],[1140,320],[1150,330],[1220,330],[1230,320],[1235,290],[1237,260],[1239,230],[1240,200]],"top":[[1130,200],[1240,200]],"spec":"P02","topstitch":true,"topstitch_spec":"S03"},"rivets":[[1134,206,"R02"],[1236,206,"R02"]],"hems":[{"hem":[[900,690],[1080,700]],"left":[[900,690],[915,400]],"right":[[1100,430],[1090,560],[1080,700]],"spec":"S01","process":"삼봉","group":"L"},{"hem":[[1120,700],[1300,690]],"left":[[1100,430],[1110,560],[1120,700]],"right":[[1285,400],[1300,690]],"spec":"S01","process":"삼봉","group":"R"}],"callouts":[{"text":"패치포켓","at":[1400,300],"to":[[1238,280]],"spec":"P02"},{"text":"리벳","at":[1400,170],"to":[[1236,206]],"spec":"R02"}]}],"notes":[{"text":"연습용 가상의 옷","x":1500,"y":1000}],"specs":[{"id":"S01","label":"밑단","factory_term":"밑단","observation":"예시용 밑단 두 줄","source_photos":["SYNTHETIC_FIXTURE"],"instruction":"","process_status":"unconfirmed"},{"id":"T01","label":"벨트고리","factory_term":"벨트고리","observation":"예시용 벨트고리","source_photos":["SYNTHETIC_FIXTURE"],"instruction":"","process_status":"unconfirmed"},{"id":"P02","label":"패치포켓","factory_term":"패치포켓","observation":"예시용 뒤 패치포켓","source_photos":["SYNTHETIC_FIXTURE"],"instruction":"","process_status":"unconfirmed"},{"id":"R02","label":"패치포켓 리벳","factory_term":"패치포켓","observation":"예시용 리벳 위치","source_photos":["SYNTHETIC_FIXTURE"],"instruction":"","process_status":"not_applicable"}]}</script>
+<script id="terms" type="application/json">["오비","벨트고리","앞포켓","패치포켓","뒤요크","앞중심","뒤중심","밑단","와끼","인심","단작","뎅고","마에다데","구찌","애리","암홀","요크 절개","데끼","주름","나나인치","삼봉","리벳","아일렛","허리끈","셔링","절개","스티치"]</script>
+<script>/* flat_draw.js — JavaScript port of quality/flat/flat_draw.py (style SVG only).
+ * Same garment JSON in, same kind of 1536x1024 technical flat out.
+ * Random choices use a seeded generator, so one file always gives one drawing
+ * (the fold pattern differs from the Python tool, the shapes do not). */
+(function (root) {
+  'use strict';
+  const OUT = 2.70, STR = 1.45, DET = 1.08, FINE = 0.85;
+  const STITCH_W = 1.0, STITCH_DASH = '4 2.6', HIDDEN_DASH = '7 4';
+  const W = 1536, H = 1024;
+  const KO_FONT = 'Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, sans-serif';
+
+  const f2 = (n) => Number(n).toFixed(2);
+  const f1 = (n) => Number(n).toFixed(1);
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  const mul = (a, k) => [a[0] * k, a[1] * k];
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function bezierPath(points, closed) {
+    let P = points.map((p) => [Number(p[0]), Number(p[1])]);
+    P = closed ? [P[P.length - 1], ...P, P[0], P[1]] : [P[0], ...P, P[P.length - 1]];
+    let d = `M${f2(P[1][0])},${f2(P[1][1])}`;
+    for (let i = 1; i < P.length - 2; i++) {
+      const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+      const c1 = add(p1, mul(sub(p2, p0), 1 / 6));
+      const c2 = sub(p2, mul(sub(p3, p1), 1 / 6));
+      d += ` C${f2(c1[0])},${f2(c1[1])} ${f2(c2[0])},${f2(c2[1])} ${f2(p2[0])},${f2(p2[1])}`;
+    }
+    return d + (closed ? ' Z' : '');
+  }
+  const linePath = (pts) => 'M' + pts.map((p) => `${f2(p[0])},${f2(p[1])}`).join(' L');
+
+  function sample(points, n = 60) {
+    let P = points.map((p) => [Number(p[0]), Number(p[1])]);
+    if (P.length < 2) return P;
+    P = [P[0], ...P, P[P.length - 1]];
+    const spans = P.length - 3;
+    const steps = Math.max(2, Math.floor(n / spans));
+    const out = [];
+    for (let i = 1; i < P.length - 2; i++) {
+      const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps;
+        out.push([0, 1].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+          + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t ** 3)));
+      }
+    }
+    out.push(P[P.length - 2]);
+    return out;
+  }
+  function normal(S, i) {
+    const a = sub(S[Math.min(i + 1, S.length - 1)], S[Math.max(i - 1, 0)]);
+    const L = Math.hypot(a[0], a[1]) || 1;
+    return [-a[1] / L, a[0] / L];
+  }
+  function interp(points, x, axis = 0) {
+    const pts = [...points].sort((p, q) => p[axis] - q[axis]);
+    if (x <= pts[0][axis]) return pts[0][1 - axis];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (a[axis] <= x && x <= b[axis]) {
+        const span = b[axis] - a[axis];
+        const t = span === 0 ? 0 : (x - a[axis]) / span;
+        return a[1 - axis] + (b[1 - axis] - a[1 - axis]) * t;
+      }
+    }
+    return pts[pts.length - 1][1 - axis];
+  }
+  function offset(points, dist, toward) {
+    const S = sample(points, 80);
+    return S.map((p, i) => {
+      let n = normal(S, i);
+      if ((toward[0] - p[0]) * n[0] + (toward[1] - p[1]) * n[1] < 0) n = [-n[0], -n[1]];
+      return add(p, mul(n, dist));
+    });
+  }
+  function offsetPoly(points, dist, toward) {
+    const nrm = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.hypot(dx, dy) || 1; return [-dy / L, dx / L]; };
+    const P = points.map((p) => [p[0], p[1]]);
+    const segs = [];
+    for (let i = 0; i < P.length - 1; i++) segs.push(nrm(P[i], P[i + 1]));
+    const mid = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2];
+    const sgn = (toward[0] - mid[0]) * segs[0][0] + (toward[1] - mid[1]) * segs[0][1] >= 0 ? 1 : -1;
+    return P.map((p, i) => {
+      const a = segs[Math.max(i - 1, 0)], b = segs[Math.min(i, segs.length - 1)];
+      const m = [a[0] + b[0], a[1] + b[1]];
+      const k = (m[0] * a[0] + m[1] * a[1]) || 1;
+      return [p[0] + sgn * dist * m[0] / k, p[1] + sgn * dist * m[1] / k];
+    });
+  }
+  const linspace = (a, b, n) => (n > 1 ? Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1)) : [a]);
+
+  // seeded random: string key -> generator with uniform/random/randint/choice
+  function makeRng(key) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < key.length; i++) {
+      const ch = key.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    let a = h1 >>> 0;
+    const random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    return {
+      random,
+      uniform: (lo, hi) => lo + (hi - lo) * random(),
+      randint: (lo, hi) => lo + Math.floor(random() * (hi - lo + 1)),
+      choice: (arr) => arr[Math.floor(random() * arr.length)],
+    };
+  }
+
+  class Sheet {
+    constructor(seed) { this.els = []; this.seed = seed; }
+    rng(...key) { return makeRng([this.seed, ...key].join('|')); }
+    add(kind, tag, view, spec, text, attrs) {
+      const el = { kind, tag, view, spec: spec == null ? null : spec, text: text == null ? null : text, attrs: attrs || {} };
+      this.els.push(el);
+      return el;
+    }
+    kindOf(w) { return w === OUT ? 'outline' : w === STR ? 'structure' : w === DET ? 'detail' : 'structure'; }
+    curve(v, pts, weight, cls, closed = false, fill = 'none', spec = null) {
+      return this.add(this.kindOf(weight), 'path', v, spec, null, { class: cls, d: bezierPath(pts, closed), fill, stroke: '#000',
+        'stroke-width': weight, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    }
+    polyline(v, pts, weight, cls, spec = null) {
+      return this.add(this.kindOf(weight), 'path', v, spec, null, { class: cls, d: linePath(pts), fill: 'none', stroke: '#000',
+        'stroke-width': weight, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    }
+    taper(v, pts, w0, w1, cls, both = false, n = 40) {
+      const S = sample(pts, n), m = S.length, L = [], R = [];
+      S.forEach((p, i) => {
+        const nr = normal(S, i);
+        const t = m > 1 ? i / (m - 1) : 0;
+        const w = both ? w0 + (w1 - w0) * (1 - Math.abs(2 * t - 1)) : w0 + (w1 - w0) * t;
+        L.push(add(p, mul(nr, w / 2))); R.push(sub(p, mul(nr, w / 2)));
+      });
+      return this.add('ink', 'path', v, null, null, { class: cls, d: linePath(L.concat(R.reverse())) + ' Z', fill: '#000', stroke: 'none' });
+    }
+    dashed(v, pts, spec, cls, smooth = true, kind = 'stitch') {
+      return this.add(kind, 'path', v, spec, null, { class: 'stitch ' + cls, d: smooth ? bezierPath(pts) : linePath(pts), fill: 'none',
+        stroke: '#000', 'stroke-width': STITCH_W, 'stroke-dasharray': STITCH_DASH, 'stroke-linecap': 'butt' });
+    }
+    callout(v, text, at, to, spec, gap = 16) {
+      to.forEach((tip, i) => this.add('callout', 'g', v, spec, i === 0 ? text : null, { at, tip, gap }));
+    }
+  }
+
+  function drawOutline(sh, V) {
+    let d = '';
+    V.outline.forEach((seg, i) => {
+      const b = bezierPath(seg);
+      d += i === 0 ? b : ' ' + b.slice(b.indexOf(' ') + 1);
+    });
+    sh.add('outline', 'path', V.id, null, null, { class: 'outline', d: d + ' Z', fill: '#fff', stroke: '#000',
+      'stroke-width': OUT, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  }
+
+  function drawBand(sh, V, B) {
+    const v = V.id;
+    const top = B.top, seam = B.seam;
+    const upper = B.frill || top;
+    let fr = (x) => interp(upper, x);
+    const sm = (x) => interp(seam, x);
+    const keep = B.keep;
+    const inKeep = (x, m) => !!keep && keep[0] - m <= x && x <= keep[1] + m;
+    const xl = upper[0][0], xr = upper[upper.length - 1][0];
+    const sl = seam[0][0] + 6, sr = seam[seam.length - 1][0] - 6;
+    const x0 = Math.max(xl, sl) + 3, x1 = Math.min(xr, sr) - 3;
+
+    for (const off of B.stripes || []) {
+      const [xa, xb] = B.stripe_x || [top[0][0], top[top.length - 1][0]];
+      sh.curve(v, linspace(xa, xb, 14).map((x) => [x, interp(top, x) + off * (fr(x) - interp(top, x)) / 40]), DET, 'detail band-stripe');
+    }
+    const style = B.frill_style;
+    let edgePinch = [];
+    if (B.frill && style === 'ruffle') {
+      const depth = B.ruffle_depth ?? 6.0, pitch = B.ruffle_pitch ?? 10.0;
+      if (B.band_join ?? true) sh.curve(v, linspace(xl, xr, 24).map((x) => [x, fr(x)]), STR, 'structure band-join');
+      const r = sh.rng(v, 'frill');
+      const pts = [[xl + 0.5, fr(xl + 0.5) + depth * 0.4]], pinch = [];
+      let x = xl + 0.5;
+      while (x < xr - 1) {
+        const w = pitch * r.uniform(0.7, 1.3), d = depth * r.uniform(0.8, 1.15);
+        const xm = x + w * r.uniform(0.4, 0.6), xb = Math.min(x + w, xr - 0.5);
+        const xa = x + (xm - x) * 0.45, xc = xm + (xb - xm) * 0.55;
+        const yp = fr(xb) + depth * r.uniform(0.3, 0.5);
+        pts.push([xa, fr(xa) + d * 0.88], [xm, fr(xm) + d], [xc, fr(xc) + d * 0.88], [xb, yp]);
+        pinch.push([xb, yp, w]);
+        x += w;
+      }
+      sh.curve(v, pts, STR, 'structure ruffle-edge', false, 'none', B.edge_spec || null);
+      edgePinch = pinch.slice(0, -1).map(([px, py]) => [px, py]);
+      for (const [px, py, w] of ((B.ruffle_folds ?? true) ? pinch.slice(0, -1) : [])) {
+        sh.taper(v, [[px, py], [px + r.uniform(-0.5, 0.5), fr(px) + 0.6]], 0.95, 0.3, 'detail ruffle-fold');
+        if (depth < 8 || B.edge_stitch) continue;
+        const qx = px - w * r.uniform(0.4, 0.6);
+        const qb = fr(qx) + depth * 0.92;
+        if (r.random() < 0.45) {
+          const hw = r.uniform(1.0, 1.6);
+          const tp = qb - depth * r.uniform(0.45, 0.65);
+          sh.taper(v, [[qx - hw, qb], [qx - hw * 0.7, tp + 1.0], [qx, tp], [qx + hw * 0.7, tp + 1.0], [qx + hw, qb]], 0.2, 0.85, 'detail ruffle-fold', true, 30);
+        } else {
+          sh.taper(v, [[qx, qb], [qx + r.uniform(-0.6, 0.6), qb - depth * r.uniform(0.4, 0.7)]], 0.9, 0.12, 'detail ruffle-fold');
+        }
+        if (r.random() < 0.5) {
+          const jx = px - w * r.uniform(0.15, 0.3);
+          sh.taper(v, [[jx, fr(jx) + 0.6], [jx + r.uniform(-0.4, 0.4), fr(jx) + depth * r.uniform(0.3, 0.5)]], 0.8, 0.12, 'detail ruffle-fold');
+        }
+      }
+      if (B.edge_stitch && B.edge_stitch_style === 'bound') {
+        const bw = B.bound_width ?? 1.9;
+        let d = '';
+        for (let i = 1; i < pts.length - 3; i += 4) {
+          const lobe = [pts[i - 1], pts[i], pts[i + 1], pts[i + 2], pts[i + 3]];
+          const k = r.uniform(0.7, 1.25);
+          const inner = [[lobe[0][0] + 1.2, lobe[0][1] - 0.2], ...lobe.slice(1, 4).map(([qx, qy]) => [qx, qy - bw * k]), [lobe[4][0] - 1.2, lobe[4][1] - 0.2]];
+          d += bezierPath(inner) + ' ';
+        }
+        sh.add('stitch', 'path', v, B.edge_stitch_spec || 'band-edge', null, { class: 'stitch overlock-bound', d: d.trim(), fill: 'none',
+          stroke: '#000', 'stroke-width': 0.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      } else if (B.edge_stitch) {
+        const step = B.overlock_step ?? 4.5, h = B.overlock_height ?? 3.4, off = B.overlock_offset ?? 1.8;
+        const yb = (x) => fr(x) + off;
+        let d = `M${f2(xl + 1)},${f2(yb(xl + 1))} ` + linspace(xl + 1, xr - 1, 40).map((x) => `L${f2(x)},${f2(yb(x))}`).join(' ');
+        let x = xl + 2.5;
+        while (x + step < xr - 1) {
+          const xa = x + step * 0.45, xf = x, xp = x + step * 0.78;
+          d += ` M${f2(xa)},${f2(yb(xa))} L${f2(xf)},${f2(yb(xf) + h)} L${f2(xa + step * 0.05)},${f2(yb(xa) + h)}`
+            + ` M${f2(xp)},${f2(yb(xp))} L${f2(xp)},${f2(yb(xp) + h * 0.9)}`;
+          x += step;
+        }
+        sh.add('stitch', 'path', v, B.edge_stitch_spec || 'band-edge', null, { class: 'stitch overlock', d, fill: 'none', stroke: '#000',
+          'stroke-width': 0.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      }
+      const frTop = fr;
+      fr = (x) => frTop(x) + depth * 1.15;
+    } else if (B.frill && style === 'zigzag') {
+      const depth = B.zigzag_depth ?? 5.0, pitch = B.zigzag_pitch ?? 7.0;
+      sh.curve(v, linspace(xl, xr, 24).map((x) => [x, fr(x)]), STR, 'structure band-join');
+      const r = sh.rng(v, 'frill');
+      const pts = [[xl + 0.5, fr(xl + 0.5) + 0.6]];
+      let x = xl + 0.5;
+      while (x < xr - 1) {
+        const w = pitch * r.uniform(0.7, 1.3), d = depth * r.uniform(0.6, 1.2);
+        const lean = r.uniform(-0.12, 0.12);
+        const xm = x + w * (0.5 + lean), xb = Math.min(x + w, xr - 0.5);
+        pts.push([xm - w * 0.08, fr(xm) + d * 0.82], [xm, fr(xm) + d], [xm + w * 0.08, fr(xm) + d * 0.82], [xb, fr(xb) + r.uniform(0.3, 1.2)]);
+        x += w;
+      }
+      sh.curve(v, pts, DET, 'detail raw-edge-zigzag');
+      if (B.edge_stitch) sh.dashed(v, pts.map(([px, py]) => [px, py + 2.4]), B.edge_stitch_spec || 'band-edge', 'edge-stitch');
+      const frTop = fr;
+      const drop = depth * 0.8 + (B.edge_stitch ? 3.0 : 0);
+      fr = (x) => frTop(x) + drop;
+    } else if (B.frill) {
+      const r = sh.rng(v, 'frill');
+      const pts = [];
+      let x = xl + 1;
+      while (x < xr - 1) {
+        const w = r.uniform(6, 10), a = r.uniform(2.0, 3.4);
+        for (let k = 0; k < 6; k++) { const xx = Math.min(x + w * k / 6, xr - 1); pts.push([xx, fr(xx) - a * Math.sin(Math.PI * k / 6)]); }
+        x += w;
+      }
+      pts.push([xr - 1, fr(xr - 1)]);
+      sh.polyline(v, pts, STR, 'structure ruffle');
+    }
+
+    const rows = [...(B.stitch_rows || [])].sort((a, b) => a - b);
+    let tiers = B.gather_through_stitch ? [[0.0, 1.0]] : [0.0, ...rows].map((u, i) => [u, [...rows, 1.0][i]]);
+    const r = sh.rng(v, 'gather');
+    const [lo, hi] = B.gather_spacing || [8.5, 12.0];
+    const pinches = [];
+    if (B.gather_from_edge && edgePinch.length) {
+      edgePinch.forEach(([px, py], i) => {
+        pinches.push(px);
+        if (inKeep(px, 5) || !(x0 - 2 <= px && px <= x1 + 2)) return;
+        const b = sm(px), h = b - py;
+        const n = r.randint(2, 3);
+        for (let j = 0; j < n; j++) {
+          const dx = r.uniform(-2.6, 2.6), bend = r.uniform(-0.8, 0.8);
+          const full = r.random() < 0.7;
+          const yb = full ? b : py + h * r.uniform(0.6, 0.85);
+          sh.taper(v, [[px, py], [px + dx * 0.4 + bend, (py + yb) / 2], [px + dx, yb]], 0.9, full ? 0.35 : 0.12, 'detail gather', false, 30);
+        }
+        if (i % 2 === 1 && r.random() < 0.6) {
+          const xb = px + r.uniform(2.5, 4.0);
+          if (!inKeep(xb, 5)) sh.taper(v, [[xb, b], [xb + r.uniform(-0.8, 0.8), b - h * r.uniform(0.3, 0.5)]], 0.8, 0.12, 'detail gather');
+        }
+      });
+      tiers = [];
+    }
+    tiers.forEach(([u, w], ti) => {
+      let x = x0 + 3 + ti * (lo + hi) / 4;
+      while (x < x1) {
+        if (ti === 0) pinches.push(x);
+        if (!inKeep(x, 6)) {
+          const ft = fr(x) + 2.5, fb = sm(x) - 2;
+          const t = ft + (fb - ft) * u + (u > 0 ? 1.6 : 0);
+          const b = ft + (fb - ft) * w - (w < 1 ? 1.6 : 0);
+          const h = b - t;
+          if (B.gather_style === 'folds') {
+            for (const [edge, sgn] of [[t - 1.6, 1], [b + 1.6, -1]]) {
+              const xe = x + (sgn > 0 ? 0 : r.uniform(0.35, 0.65) * (lo + hi) / 2);
+              if (inKeep(xe, 6) || xe > x1) continue;
+              const L = h * r.uniform(0.45, 0.8);
+              if (r.random() < 0.35) {
+                const hw = r.uniform(1.1, 1.8);
+                sh.taper(v, [[xe - hw, edge], [xe - hw * 0.8, edge + sgn * L * 0.85], [xe, edge + sgn * L], [xe + hw * 0.8, edge + sgn * L * 0.85], [xe + hw, edge]], 0.25, 0.9, 'detail gather', true, 36);
+              } else {
+                const lean = r.uniform(-1.2, 1.2);
+                sh.taper(v, [[xe, edge], [xe + lean * 0.5, edge + sgn * L * 0.5], [xe + lean, edge + sgn * L]], 1.0, 0.12, 'detail gather', false, 24);
+              }
+            }
+            x += r.uniform(lo, hi);
+            continue;
+          }
+          const n = r.randint(2, 4);
+          for (let j = 0; j < n; j++) {
+            const dx = r.uniform(-3.6, 3.6), L = h * r.uniform(0.55, 0.98), bend = r.uniform(-1.0, 1.0);
+            sh.taper(v, [[x, t], [x + dx * 0.4 + bend, t + L * 0.5], [x + dx, t + L]], 0.9, 0.12, 'detail gather', false, 30);
+          }
+          if (r.random() < 0.45) {
+            const xb = x + r.uniform(4, 7), L = h * r.uniform(0.25, 0.5);
+            for (const sgn of [-1, 1]) sh.taper(v, [[xb, b], [xb + sgn * r.uniform(0.8, 2.0), b - L]], 0.8, 0.12, 'detail gather');
+          }
+        }
+        x += r.uniform(lo, hi);
+      }
+    });
+    for (const f of rows) {
+      const ea = upper[0][0] + (seam[0][0] - upper[0][0]) * f + 1.5;
+      const eb = upper[upper.length - 1][0] + (seam[seam.length - 1][0] - upper[upper.length - 1][0]) * f - 1.5;
+      const yrow = (x) => fr(x) + 2.5 + (sm(x) - 2 - fr(x) - 2.5) * f;
+      sh.dashed(v, linspace(ea, eb, 40).map((x) => [x, yrow(x)]), B.stitch_spec || 'band-channel', 'band-channel-stitch');
+    }
+
+    const xs = seam[0][0], xe = seam[seam.length - 1][0];
+    const knots = [xs, ...pinches.filter((p) => xs + 6 < p && p < xe - 6).filter((_, i) => i % 2 === 0), xe];
+    let d = `M${f2(knots[0])},${f2(sm(knots[0]))}`;
+    for (let i = 0; i < knots.length - 1; i++) {
+      const a = knots[i], b = knots[i + 1], m = (a + b) / 2;
+      const depth = inKeep(m, 6) ? 0 : Math.min(1.7, 0.12 * (b - a));
+      d += ` Q${f2(m)},${f2((sm(a) + sm(b)) / 2 + 2 * depth)} ${f2(b)},${f2(sm(b))}`;
+    }
+    sh.add('structure', 'path', v, null, null, { class: 'structure band-seam', d, fill: 'none', stroke: '#000',
+      'stroke-width': STR, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+
+    const avoid = B.fan_avoid || [];
+    if (B.fan_style === 'soft') {
+      const rr = sh.rng(v, 'fan-soft');
+      const mid = (xs + xe) / 2, half = (xe - xs) / 2;
+      for (const k of knots.slice(1, -1)) {
+        if (avoid.some(([a, b]) => a - 4 <= k && k <= b + 4) || inKeep(k, 6)) continue;
+        const sp = (k - mid) / half, yb = sm(k) + 0.6;
+        const L = rr.uniform(26, 40);
+        const bow = rr.choice([-1, 1]) * rr.uniform(1.2, 2.4);
+        sh.taper(v, linspace(0, 1, 6).map((s) => [k + sp * 4 * s + bow * Math.sin(Math.PI * s), yb + L * s]), 0.95, 0.12, 'fine fan', false, 30);
+        for (const sgn of [-1, 1]) {
+          if (rr.random() < 0.8) {
+            const l2 = L * rr.uniform(0.35, 0.6);
+            const xx = k + sgn * rr.uniform(3.0, 4.5);
+            sh.taper(v, linspace(0, 1, 4).map((s) => [xx + sgn * 2.2 * s + sp * 2 * s, yb + 0.4 + l2 * s]), 0.8, 0.12, 'fine fan', false, 20);
+          }
+        }
+      }
+    } else if (B.fan ?? true) {
+      const rr = sh.rng(v, 'fan');
+      const mid = (xs + xe) / 2, half = (xe - xs) / 2;
+      let x = xs + 14;
+      while (x < xe - 14) {
+        if (!avoid.some(([a, b]) => a - 6 <= x && x <= b + 6) && !inKeep(x, 6)) {
+          const yb = sm(x) + 3, L = rr.uniform(14, 34), sp = (x - mid) / half;
+          sh.taper(v, linspace(0, 1, 4).map((s) => [x + sp * 3 * s, yb + L * s]), 0.8, 0.15, 'fine fan');
+        }
+        x += rr.uniform(9, 16);
+      }
+    }
+  }
+
+  function drawPatchPocket(sh, V, P) {
+    const v = V.id, body = P.body;
+    if (P.angular) {
+      sh.add('structure', 'path', v, P.spec || null, null, { class: 'structure patch-pocket', d: linePath(body), fill: '#fff', stroke: '#000',
+        'stroke-width': STR, 'stroke-linecap': 'round', 'stroke-linejoin': 'miter' });
+    } else {
+      sh.curve(v, body, STR, 'structure patch-pocket', false, '#fff', P.spec || null);
+    }
+    const [[ax, ay], [bx, by]] = P.top;
+    const topY = (x) => ay + (by - ay) * (x - ax) / ((bx - ax) || 1);
+    if (P.raw_edge) {
+      const n = Math.max(1, Math.floor(Math.hypot(bx - ax, by - ay) / 1.5));
+      const pts = Array.from({ length: n + 1 }, (_, i) => [ax + (bx - ax) * i / n, ay + (by - ay) * i / n - 1.8 * Math.abs(Math.sin(i / 4.5))]);
+      sh.polyline(v, pts, STR, 'structure pocket-raw-edge');
+    } else {
+      sh.polyline(v, [[ax, ay], [bx, by]], STR, 'structure pocket-mouth');
+    }
+    const sideL = body.slice(0, 6), sideR = body.slice(-6);
+    for (const off of P.top_rows || []) {
+      const xa = interp(sideL, ay + off, 1) + 1.4;
+      const xb = interp(sideR, by + off, 1) - 1.4;
+      sh.dashed(v, [[xa, topY(xa) + off], [xb, topY(xb) + off]], P.top_rows_spec || 'pocket-top', 'pocket-top-topstitch', false);
+    }
+    if (P.topstitch) {
+      const c = [body.reduce((s, p) => s + p[0], 0) / body.length, body.reduce((s, p) => s + p[1], 0) / body.length];
+      let o = P.angular ? offsetPoly(body, 4.5, c) : offset(body, 4.5, c);
+      o = [[o[0][0], topY(o[0][0]) + 1.6], ...o, [o[o.length - 1][0], topY(o[o.length - 1][0]) + 1.6]];
+      sh.dashed(v, o, P.topstitch_spec || 'pocket', 'pocket-topstitch', false);
+    }
+  }
+
+  function drawHem(sh, V, Hm) {
+    const v = V.id;
+    const [[x0, y0], [x1, y1]] = Hm.hem;
+    for (const off of Hm.rows || [6.5, 10.5]) {
+      const yl = (x) => y0 + (y1 - y0) * (x - x0) / ((x1 - x0) || 1) - off;
+      const xa = interp(Hm.left, yl(Math.min(x0, x1)), 1) + 1.5;
+      const xb = interp(Hm.right, yl(Math.max(x0, x1)), 1) - 1.5;
+      sh.dashed(v, [[xa, yl(xa)], [xb, yl(xb)]], Hm.spec, 'hem-stitch', false, 'hem');
+    }
+  }
+
+  function drawView(sh, V) {
+    const v = V.id;
+    drawOutline(sh, V);
+    if (V.band) drawBand(sh, V, V.band);
+    for (const c of V.center || []) sh.curve(v, c, STR, 'structure center-seam');
+    for (const p of V.pleats || []) {
+      const w0 = p.weight === 'structure' ? STR : DET;
+      sh.taper(v, p.points, w0, p.end_width ?? 0.25, 'detail pleat');
+      if (p.fold) {
+        const [ax, ay] = p.points[0];
+        const side = p.fold_side ?? 1;
+        const jx = interp(p.points, ay + p.fold, 1);
+        sh.taper(v, [[ax + side * (p.fold_gap ?? 5), ay], [jx, ay + p.fold]], STR, 0.5, 'detail pleat-fold');
+      }
+      if (p.direction) {
+        const [, ay] = p.points[0];
+        const yy = ay + (p.direction_y ?? 40);
+        const px = interp(p.points, yy, 1);
+        const k = p.direction === 'left' ? -1 : 1;
+        const L = p.direction_len ?? 22;
+        let back = false, arc, tip;
+        if (p.direction_style === 'hook') {
+          arc = [[px - k * L * 0.6, yy - 3], [px, yy - 4], [px + k * L * 0.75, yy - 1], [px + k * L, yy + 5], [px + k * L * 0.7, yy + 10], [px + k * 4, yy + 11]];
+          tip = [px + k * 0.5, yy + 11]; back = true;
+        } else if (p.direction_style === 'cross') {
+          const sx = px - k * L * 0.55, ex = px + k * L * 0.6;
+          arc = [[sx, yy + 5], [sx + k * L * 0.25, yy - 5], [px + k * L * 0.25, yy - 6], [ex - k * 2.5, yy + 1]];
+          tip = [ex, yy + 2.2];
+        } else {
+          const sx = px - k * L;
+          arc = [[sx, yy + 6], [sx + k * 6, yy - 2], [px - k * 9, yy - 3], [px - k * 2.5, yy]];
+          tip = [px, yy + 1.2];
+        }
+        const bold = p.direction_weight === 'structure';
+        const hs = p.direction_head ?? 1.0;
+        const hk = back ? -k : k;
+        sh.add(bold ? 'structure' : 'detail', 'path', v, null, null, { class: (bold ? 'structure' : 'detail') + ' pleat-direction', d: bezierPath(arc),
+          fill: 'none', stroke: '#000', 'stroke-width': bold ? STR : DET, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        const head = back
+          ? [tip, [tip[0] - hk * 6.5 * hs, tip[1] - 3.2 * hs], [tip[0] - hk * 6.5 * hs, tip[1] + 3.2 * hs]]
+          : [tip, [tip[0] - hk * 6.5 * hs, tip[1] - 4.2 * hs], [tip[0] - hk * 5.2 * hs, tip[1] + 2.4 * hs]];
+        sh.add('ink', 'path', v, null, null, { class: 'detail pleat-direction-head', fill: '#000', stroke: 'none', d: linePath(head) + ' Z' });
+      }
+    }
+    for (const p of V.drapes || []) sh.taper(v, p, FINE, 0.15, 'fine drape', true);
+    for (const [name, p] of Object.entries(V.seams || {})) sh.curve(v, p, STR, 'structure ' + name);
+    for (const p of V.flaps || []) sh.curve(v, p, STR, 'structure fold-edge');
+    for (const p of V.folds || []) sh.taper(v, p, STR, 0.3, 'detail fold');
+    for (const bag of V.hidden || []) {
+      sh.add('hidden', 'path', v, bag.spec || null, null, { class: 'hidden ' + (bag.name || 'hidden-line'), d: bezierPath(bag.points), fill: 'none',
+        stroke: '#000', 'stroke-width': FINE, 'stroke-dasharray': HIDDEN_DASH, 'stroke-linecap': 'round' });
+    }
+    const BL = V.belt_loops || {};
+    for (const [bx0, bx1, by0, by1] of BL.boxes || []) {
+      sh.add('tab', 'path', v, BL.spec || null, null, { class: 'structure belt-loop',
+        d: `M${bx0},${by0} L${bx0},${by1} L${bx1},${by1} L${bx1},${by0}` + (BL.closed_top ? ' Z' : ''), fill: '#fff', stroke: '#000',
+        'stroke-width': STR, 'stroke-linejoin': 'miter' });
+    }
+    for (const P of (V.patch_pocket ? [V.patch_pocket] : []).concat(V.patch_pockets || [])) drawPatchPocket(sh, V, P);
+    for (const [x, y, spec] of V.thread_holes || []) sh.add('rivet', 'g', v, spec, null, { x, y, slot: true });
+    const cw = V.cord_width ?? 7.4;
+    for (const cord of V.cords || []) {
+      const d = bezierPath(cord);
+      sh.add('cord', 'path', v, null, null, { class: 'structure cord', d, fill: 'none', stroke: '#000', 'stroke-width': cw, 'stroke-linecap': 'round' });
+      sh.add('cord-white', 'path', v, null, null, { d, fill: 'none', stroke: '#fff', 'stroke-width': cw - 2.8, 'stroke-linecap': 'round' });
+      const [x, y] = cord[cord.length - 1], [px, py] = cord[cord.length - 2];
+      const ang = Math.atan2(x - px, y - py) * 180 / Math.PI;
+      const tl = V.cord_tip_len ?? 13, tw = V.cord_tip_width ?? 6.8;
+      sh.add('detail', 'rect', v, null, null, { class: 'detail cord-tip', x: f1(x - tw / 2), y: f1(y - tl + cw / 2), width: tw, height: tl,
+        rx: Math.min(tw / 2, V.cord_tip_round ?? 1.5), fill: V.cord_tip_fill || '#fff', stroke: '#000', 'stroke-width': DET,
+        transform: `rotate(${f2(-ang)} ${f1(x)} ${f1(y)})` });
+    }
+    for (const hm of V.hems || []) drawHem(sh, V, hm);
+    if (BL.stitched) {
+      for (const [bx0, bx1, by0, by1] of BL.boxes || []) {
+        const tp = BL.closed_top ? 2.6 : 1.4;
+        const pts = [[bx0 + 2.6, by0 + tp], [bx0 + 2.6, by1 - 2.6], [bx1 - 2.6, by1 - 2.6], [bx1 - 2.6, by0 + tp]];
+        if (BL.closed_top) pts.push(pts[0]);
+        sh.dashed(v, pts, BL.stitch_spec || 'belt-loop', 'loop-topstitch', false);
+      }
+    }
+    for (const s of V.seam_stitches || []) {
+      const seamPts = (V.seams || {})[s.seam];
+      if (!seamPts) continue;
+      sh.dashed(v, offset(seamPts, s.offset ?? 4.5, s.toward), s.spec || s.seam, 'seam-topstitch');
+    }
+    for (const [x, y, spec] of V.rivets || []) sh.add('rivet', 'g', v, spec, null, { x, y });
+    for (const [x, y, spec] of V.eyelets || []) sh.add('rivet', 'g', v, spec, null, { x, y, hole: true });
+    for (const c of V.callouts || []) sh.callout(v, c.text, c.at, c.to, c.spec, c.gap ?? 8 * String(c.text).length + 10);
+    sh.add('label', 'text', v, null, String(v).toUpperCase(), { x: V.label[0], y: V.label[1] });
+  }
+
+  function build(g) {
+    const sh = new Sheet(g.seed ?? 1);
+    for (const V of g.views) drawView(sh, V);
+    for (const n of g.notes || []) sh.add('note', 'text', null, null, n.text, { x: n.x, y: n.y });
+    return sh;
+  }
+
+  const trimClass = (a) => (a.slot ? 'thread-hole' : a.hole ? 'eyelet' : 'rivet');
+  function trimShape(a) {
+    const { x, y } = a;
+    if (a.slot) return `<rect x="${f1(x - 3.6)}" y="${f1(y - 5.2)}" width="7.2" height="10.4" rx="3.6" fill="#fff" stroke="#000" stroke-width="${DET}"/>`;
+    return `<circle cx="${x}" cy="${y}" r="${a.hole ? 4.0 : 3.6}" fill="#fff" stroke="#000" stroke-width="${DET}"/>`;
+  }
+  function trimInner(a) {
+    const { x, y } = a;
+    if (a.slot) return `<rect x="${f1(x - 2.2)}" y="${f1(y - 3.8)}" width="4.4" height="7.6" rx="2.2" fill="#fff" stroke="#000" stroke-width="0.7"/>`;
+    if (a.hole) return `<circle cx="${x}" cy="${y}" r="1.9" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
+    return `<circle cx="${x}" cy="${y}" r="1.3" fill="#000"/>`;
+  }
+  const attrs = (a) => Object.entries(a).filter(([, v]) => v != null).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+
+  function writeStyle(sh, g) {
+    const out = [];
+    for (const e of sh.els) {
+      const a = { ...e.attrs };
+      if (e.spec && e.tag === 'path') a['data-spec-id'] = e.spec;
+      if (e.kind === 'rivet') {
+        out.push(`<g class="${trimClass(a)}" data-spec-id="${esc(e.spec)}">${trimShape(a)}${trimInner(a)}</g>`);
+      } else if (e.kind === 'callout') {
+        const at = a.at, tip = a.tip;
+        const ang = Math.atan2(tip[1] - at[1], tip[0] - at[0]);
+        const c = Math.cos(ang), s = Math.sin(ang);
+        const head = [tip[0] - 7 * c, tip[1] - 7 * s];
+        const start = [at[0] + a.gap * c, at[1] + a.gap * s];
+        const tri = [[head[0] + 3 * s, head[1] - 3 * c], tip, [head[0] - 3 * s, head[1] + 3 * c]];
+        let gg = `<g class="callout" data-spec-id="${esc(e.spec)}"><line x1="${f1(start[0])}" y1="${f1(start[1])}" x2="${f1(head[0])}" y2="${f1(head[1])}" stroke="#000" stroke-width="1"/>`
+          + `<path d="${linePath(tri)} Z" fill="#000"/>`;
+        if (e.text) gg += `<text x="${f1(at[0])}" y="${f1(at[1] + 6)}" font-family="${KO_FONT}" font-size="17" text-anchor="middle" fill="#000">${esc(e.text)}</text>`;
+        out.push(gg + '</g>');
+      } else if (e.kind === 'label') {
+        out.push(`<text x="${a.x}" y="${a.y}" font-family="Helvetica, Arial, sans-serif" font-size="20" text-anchor="middle" fill="#000">${esc(e.text)}</text>`);
+      } else if (e.kind === 'note') {
+        out.push(`<text class="sheet-note" x="${a.x}" y="${a.y}" font-family="${KO_FONT}" font-size="15" text-anchor="end" fill="#000">${esc(e.text)}</text>`);
+      } else {
+        out.push(`<${e.tag}${attrs(a)}/>`);
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">\n`
+      + `<title>${esc(g.title || g.product_id)}</title>\n<desc>${esc(g.description || '')}</desc>\n`
+      + `<rect width="${W}" height="${H}" fill="#fff"/>\n` + out.join('\n') + '\n</svg>\n';
+  }
+
+  function check(g) {
+    if (!g || typeof g !== 'object') throw new Error('옷 설명이 비어 있어요');
+    if (!Array.isArray(g.views) || !g.views.length) throw new Error('앞/뒤 그림(views)이 없어요');
+    for (const V of g.views) {
+      if (!V.id || !Array.isArray(V.outline) || !Array.isArray(V.label)) throw new Error('그림 하나에 id, outline, label이 필요해요');
+    }
+    return g;
+  }
+
+  function render(g) { check(g); return writeStyle(build(g), g); }
+  const api = { render, build, writeStyle, check, SIZE: [W, H] };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FlatDraw = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script src="jspdf.umd.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const EXAMPLE = JSON.parse($('example').textContent);
+  const TERMS = JSON.parse($('terms').textContent);
+
+  const SLOTS = [
+    { key: 'front', label: '앞 사진', need: true },
+    { key: 'back', label: '뒤 사진', need: true },
+    { key: 'd1', label: '확대 사진 1', need: false },
+    { key: 'd2', label: '확대 사진 2', need: false },
+  ];
+  const photos = {};               // key -> File
+  const DEFAULT_MODEL = 'gpt-6.2-astra';
+  let maxImages = 4;
+  let ctl = null;
+
+  // state: the design being worked on
+  let design = { id: null, name: '', versions: [{ n: 0, garment: EXAMPLE, summary: '예시: 연습용으로 만든 가상의 반바지예요. 사진을 올리면 새 옷으로 바뀌어요.', example: true }] };
+  let current = 0;
+
+  // ---------------------------------------------------------------- photos
+  function renderSlots() {
+    const box = $('photos');
+    box.textContent = '';
+    SLOTS.slice(0, Math.max(2, Math.min(SLOTS.length, maxImages))).forEach((s) => {
+      const el = document.createElement('div');
+      el.className = 'slot' + (photos[s.key] ? ' has' : '');
+      const id = 'ph-' + s.key;
+      if (photos[s.key]) {
+        const img = document.createElement('img');
+        img.alt = s.label;
+        img.src = URL.createObjectURL(photos[s.key]);
+        el.appendChild(img);
+        const x = document.createElement('button');
+        x.type = 'button'; x.className = 'small x'; x.textContent = '빼기';
+        x.onclick = () => { delete photos[s.key]; renderSlots(); };
+        el.appendChild(x);
+      }
+      const lab = document.createElement('label');
+      lab.htmlFor = id;
+      const st = document.createElement('strong'); st.textContent = s.label;
+      const sm = document.createElement('span'); sm.textContent = photos[s.key] ? '바꾸려면 누르기' : (s.need ? '눌러서 사진 고르기' : '있으면 넣기');
+      lab.append(st, sm);
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*'; inp.id = id;
+      inp.onchange = () => { if (inp.files && inp.files[0]) { photos[s.key] = inp.files[0]; renderSlots(); } };
+      el.append(lab, inp);
+      box.appendChild(el);
+    });
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function showStatus(el, text, kind) {
+    el.hidden = !text;
+    el.className = 'status' + (kind ? ' ' + kind : '');
+    el.textContent = text || '';
+  }
+  function render() {
+    const v = design.versions[current];
+    let svg;
+    try { svg = FlatDraw.render(v.garment); }
+    catch (e) { $('sheet').textContent = ''; showStatus($('status'), '그림을 그리지 못했어요: ' + e.message + '. "고쳐서 다시 그리기"에 "다시 그려줘"라고 적어 보세요.', 'err'); return; }
+    $('sheet').innerHTML = svg;   // svg is built by FlatDraw, which escapes every text value
+    $('summary').textContent = v.summary || '';
+    $('json').textContent = JSON.stringify(v.garment, null, 1);
+    const vb = $('versions');
+    vb.textContent = '';
+    design.versions.forEach((ver, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = ver.example ? '예시' : 'V' + ver.n;
+      b.setAttribute('aria-pressed', String(i === current));
+      b.onclick = () => { current = i; render(); };
+      vb.appendChild(b);
+    });
+  }
+  $('zoomBtn').onclick = () => {
+    const z = $('sheet').classList.toggle('zoom');
+    $('zoomBtn').textContent = z ? '작게 보기' : '크게 보기';
+  };
+
+  // ---------------------------------------------------------------- prompt
+  const RULES = [
+    'You are a fashion technical-flat (도식화) drafter for a Dongdaemun garment studio.',
+    'Output a garment description JSON for the flat_draw renderer. The renderer draws: white background, black lines, no shading, front view on the left and back view on the right of a 1536x1024 sheet.',
+    '',
+    'FORMAT (reply with ONLY one JSON object, no other text):',
+    '{"summary": "<1-2 short plain Korean sentences for a beginner: what you drew or what you changed>", "garment": { ...garment file... }}',
+    '',
+    'GARMENT FILE KEYS (coordinates are pixels on the 1536x1024 sheet; y grows downward):',
+    '- product_id (UPPER-KEBAB), version ("V1", "V2"...), title, seed (any integer, keep it the same between versions), description',
+    '- views: exactly two, {"id":"front"} and {"id":"back"}. Front centered near x=445, back centered near x=1090. Garment top near y=60, hem near y=900-930. label: [centerX, 990].',
+    '- views[].outline: list of curve pieces (each a list of [x,y] points) that join end-to-start and close. A curve is a smooth spline through its points, so a sharp corner needs a new piece.',
+    '- views[].band: elastic/drawstring waistband: top (points), seam (points, the band bottom line), optional keep [x0,x1] (no gathers there, e.g. drawstring exit), stitch_rows [0..1 ratios], gather_through_stitch, fan_style "soft", frill + frill_style "zigzag" (raw edge 데끼) or "ruffle", edge_stitch.',
+    '- center: list of curves (center seam). seams: {"name": points} for panel seams/절개/side lines. flaps: fold edges. folds: fold lines. drapes: soft wrinkle lines (use few or none).',
+    '- pleats: [{points, weight:"detail"|"structure", direction:"left"|"right", direction_style:"hook"|"cross"}].',
+    '- hidden: [{points, name, spec}] dashed hidden lines (pocket bags).',
+    '- belt_loops: {boxes:[[x0,x1,y0,y1]], spec, stitched:true, stitch_spec, closed_top}.',
+    '- patch_pocket / patch_pockets: [{body (points, first point top-left, last point top-right), top [[x,y],[x,y]], spec, topstitch:true, topstitch_spec, top_rows:[offsets], raw_edge, angular}].',
+    '- cords: drawstring curves (list of point lists), each ends at its tip. thread_holes: [[x,y,spec]] (나나인치), eyelets: [[x,y,spec]] (metal), rivets: [[x,y,spec]].',
+    '- hems: [{hem:[[x,y],[x,y]] (the hem edge of one leg or the whole hem), left (points of the side line it starts from), right (points it ends at), rows:[6.5,10.5], spec, process}].',
+    '- seam_stitches: [{seam:"<seams key>", toward:[x,y] (a point on the side the stitch sits), spec}].',
+    '- callouts: [{text, at:[x,y] (label position, OUTSIDE the garment, left margin x 60-140 for front, right margin x 1380-1480 for back), to:[[x,y],...] (arrow tips ON the feature), spec}]. Every callout text starts with a factory term from the TERMS list. Keep labels from overlapping.',
+    '- notes: [{text, x:1500, y:1000}] short notes bottom right. specs: [{id, label, factory_term, observation, source_photos, instruction:"", process_status:"unconfirmed"}] one per spec id used.',
+    'Spec ids: S01.. stitches, T01.. tabs/loops, P01.. pockets, R01.. rivets/holes. Each spec id used must exist in specs.',
+    '',
+    'RULES:',
+    '- Draw what the photos show: silhouette proportions (rise, width, leg shape, length), every seam, pocket, band, loop, cord and stitch you can see. Do not add parts you cannot see.',
+    '- Front and back views share the same height, waist and hem levels.',
+    '- Never write a measurement or a sewing method as confirmed. process_status stays "unconfirmed" unless the user states the method; never invent stitch counts or sizes.',
+    '- Text in callouts, notes and summary is Korean.',
+    '- When changing an existing garment, keep everything the user did not ask to change exactly as it is, raise version by one, and say in summary what changed.',
+  ].join('\n');
+
+  function termsLine() { return 'TERMS (factory terms for callouts): ' + TERMS.join(', '); }
+  function exampleBlock() { return 'EXAMPLE garment file (a simple made-up shorts flat; copy its file style and layout, but use the full 1536x1024 sheet: garment top near y=60 and hem near y=900 for long pants; not its details):\n' + JSON.stringify(EXAMPLE); }
+
+  function imageList() { return SLOTS.map((s) => photos[s.key]).filter(Boolean).slice(0, maxImages); }
+  function photoNames() { return SLOTS.filter((s) => photos[s.key]).slice(0, maxImages).map((s, i) => `image ${i + 1} = ${s.label}`).join(', '); }
+
+  function errText(e) {
+    const c = e && e.code;
+    return ({
+      no_key: '0번 칸에 GPT 키를 먼저 넣어 주세요.',
+      bad_key: 'GPT 키가 맞지 않아요. 0번 칸에서 키를 다시 넣어 주세요.',
+      quota: 'GPT 사용량이 꽉 찼거나 결제(크레딧)가 없어요. OpenAI 사이트의 Billing에서 확인해 주세요.',
+      model: '모델 이름을 GPT가 모른대요. 0번 칸의 모델 이름을 ' + DEFAULT_MODEL + ' 로 바꿔 주세요. (' + ((e && e.message) || '') + ')',
+      network: '인터넷 연결이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.',
+      api: 'GPT에서 오류가 났어요: ' + ((e && e.message) || '알 수 없음'),
+      not_granted: 'Claude 사용을 허락하지 않아서 그릴 수 없어요. 페이지를 다시 열고 허락을 눌러 주세요.',
+      rate_limited: 'Claude 사용량이 잠시 꽉 찼어요. 조금 뒤에 다시 눌러 주세요.',
+      image_rejected: '사진 하나를 읽지 못했어요. 다른 사진(JPG, PNG)으로 바꿔 주세요.',
+      images_unavailable: '이 화면에서는 사진을 보낼 수 없어요. claude.ai 앱이나 브라우저에서 열어 주세요.',
+      invalid_json: 'GPT의 답을 읽지 못했어요. 한 번 더 눌러 주세요.',
+      refused: 'Claude가 이 요청을 처리하지 못했어요. 사진이나 글을 바꿔 보세요.',
+      session_expired: '로그인이 풀렸어요. 다시 로그인해 주세요.',
+      sampling_disabled: '이 계정에서는 Claude를 쓸 수 없어요.',
+    })[c] || ('잠시 문제가 생겼어요 (' + (c || (e && e.message) || '알 수 없음') + '). 다시 눌러 주세요.');
+  }
+
+  // ---------------------------------------------------------------- key + GPT
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+  function showKey() {
+    const k = store.get('gptKey');
+    $('model').value = store.get('gptModel') || DEFAULT_MODEL;
+    showStatus($('keyStatus'), k ? '키가 저장돼 있어요 (끝자리 ' + k.slice(-4) + ').' : '아직 키가 없어요. 키를 넣고 "키 저장"을 눌러 주세요.', k ? 'ok' : '');
+  }
+  $('keySave').onclick = () => {
+    const k = $('key').value.trim();
+    const m = $('model').value.trim() || DEFAULT_MODEL;
+    if (k && !/^sk-/.test(k)) { showStatus($('keyStatus'), '키는 sk- 로 시작해요. 다시 확인해 주세요.', 'err'); return; }
+    if (k && !store.set('gptKey', k)) { showStatus($('keyStatus'), '이 브라우저가 저장을 막고 있어요 (개인정보 보호 모드인지 확인해 주세요).', 'err'); return; }
+    store.set('gptModel', m);
+    $('key').value = '';
+    showKey();
+  };
+  $('keyClear').onclick = () => { store.del('gptKey'); showKey(); };
+
+  async function toDataUrl(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad({ code: 'image_rejected' }); img.src = url; });
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function parseJson(text) {
+    const tries = [text];
+    const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (fence) tries.push(fence[1]);
+    const a = text.indexOf('{'), b = text.lastIndexOf('}');
+    if (a >= 0 && b > a) tries.push(text.slice(a, b + 1));
+    for (const s of tries) { try { return JSON.parse(s); } catch (e) { /* next */ } }
+    throw { code: 'invalid_json' };
+  }
+  async function callGPT(prompt, images, signal) {
+    const key = store.get('gptKey');
+    if (!key) throw { code: 'no_key' };
+    const content = [{ type: 'input_text', text: prompt }];
+    for (const f of images || []) content.push({ type: 'input_image', image_url: await toDataUrl(f), detail: 'high' });
+    let res;
+    try {
+      res = await fetch('https://api.openai.com/v1/responses', {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({ model: store.get('gptModel') || DEFAULT_MODEL, input: [{ role: 'user', content }] }),
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw { code: 'cancelled' };
+      throw { code: 'network' };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = (data.error && data.error.message) || '';
+      const code = res.status === 401 ? 'bad_key' : res.status === 429 ? 'quota'
+        : (res.status === 404 || /model/i.test(msg)) ? 'model' : 'api';
+      throw { code, message: msg };
+    }
+    const text = typeof data.output_text === 'string' ? data.output_text
+      : (data.output || []).filter((o) => o.type === 'message').flatMap((o) => o.content || [])
+        .filter((c) => c.type === 'output_text').map((c) => c.text).join('');
+    if (!text) throw { code: data.status === 'incomplete' ? 'invalid_json' : 'api', message: data.status || '' };
+    return parseJson(text);
+  }
+
+  async function ask(prompt, opts, label) {
+    const st = $('status');
+    if (!store.get('gptKey')) { showStatus(st, '0번 칸에 GPT 키를 먼저 넣어 주세요.', 'err'); $('key').focus(); return null; }
+    ctl = new AbortController();
+    const t0 = Date.now();
+    showStatus(st, label);
+    st.classList.add('busy');
+    const tick = setInterval(() => { st.textContent = label + ' ' + Math.round((Date.now() - t0) / 1000) + '초'; }, 1000);
+    $('drawBtn').disabled = $('fixBtn').disabled = true;
+    $('stopBtn').hidden = false;
+    try {
+      const out = await callGPT(prompt, opts.images, ctl.signal);
+      if (!out || typeof out !== 'object' || !out.garment) throw { code: 'invalid_json' };
+      FlatDraw.check(out.garment);
+      FlatDraw.render(out.garment);   // throws if the file cannot be drawn
+      showStatus(st, '다 그렸어요 (' + Math.round((Date.now() - t0) / 1000) + '초).', 'ok');
+      return out;
+    } catch (e) {
+      if (e && e.code === 'cancelled') showStatus(st, '멈췄어요.');
+      else if (e instanceof Error) showStatus(st, '그림 파일에 문제가 있어요: ' + e.message + '. 한 번 더 눌러 주세요.', 'err');
+      else showStatus(st, errText(e), 'err');
+      return null;
+    } finally {
+      clearInterval(tick);
+      st.classList.remove('busy');
+      $('drawBtn').disabled = $('fixBtn').disabled = false;
+      $('stopBtn').hidden = true;
+    }
+  }
+  $('stopBtn').onclick = () => ctl && ctl.abort();
+
+  function nextN() { return design.versions.filter((v) => !v.example).reduce((m, v) => Math.max(m, v.n), 0) + 1; }
+
+  $('drawBtn').onclick = async () => {
+    if (!photos.front || !photos.back) { showStatus($('status'), '앞 사진과 뒤 사진을 먼저 넣어 주세요.', 'err'); return; }
+    const name = $('name').value.trim();
+    const memo = $('memo').value.trim();
+    const prompt = [RULES, termsLine(), exampleBlock(), '',
+      'TASK: Draw a NEW garment from the attached photos (' + photoNames() + '). Version "V1".',
+      name ? 'Garment name from the user: ' + name : '',
+      memo ? 'Notes from the user (these override what you guess from the photos): ' + memo : '',
+      'Reply with only the JSON object.'].filter(Boolean).join('\n');
+    const out = await ask(prompt, { images: imageList() }, '사진을 보고 그리는 중이에요. 1~3분쯤 걸려요.');
+    if (!out) return;
+    out.garment.version = 'V1';
+    design = { id: null, name: name || out.garment.title || '새 도식화', versions: [{ n: 1, garment: out.garment, summary: out.summary || '' }] };
+    current = 0;
+    render();
+    $('sheet').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  $('fixBtn').onclick = async () => {
+    const fix = $('fix').value.trim();
+    if (!fix) { showStatus($('status'), '고칠 점을 먼저 적어 주세요.', 'err'); return; }
+    const base = design.versions[current];
+    if (base.example && !photos.front) { showStatus($('status'), '예시 그림이에요. 새 옷 사진을 먼저 올리고 "도식화 그리기"를 눌러 주세요.', 'err'); return; }
+    const n = nextN();
+    const imgs = imageList();
+    const prompt = [RULES, termsLine(), '',
+      'CURRENT garment file (shown to the user right now):', JSON.stringify(base.garment), '',
+      'TASK: Change the current garment file as the user asks below. Version "V' + n + '".',
+      imgs.length ? 'The attached photos are the real garment (' + photoNames() + '); use them to check shapes.' : '',
+      'User request (Korean): ' + fix,
+      'Reply with only the JSON object.'].filter(Boolean).join('\n');
+    const out = await ask(prompt, imgs.length ? { images: imgs } : {}, '고치는 중이에요. 1~2분쯤 걸려요.');
+    if (!out) return;
+    out.garment.version = 'V' + n;
+    if (base.example) design = { id: null, name: out.garment.title || '새 도식화', versions: [] };
+    design.versions.push({ n, garment: out.garment, summary: out.summary || '', request: fix });
+    current = design.versions.length - 1;
+    $('fix').value = '';
+    render();
+  };
+
+  // ---------------------------------------------------------------- files
+  const fileBase = () => {
+    const v = design.versions[current];
+    return ((design.name || v.garment.title || 'flat').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'flat') + '-' + (v.example ? '예시' : 'V' + v.n);
+  };
+  async function svgToPngBlob(scale) {
+    const svg = FlatDraw.render(design.versions[current].garment);
+    const [w, h] = FlatDraw.SIZE;
+    const img = new Image();
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('그림 변환 실패')); img.src = url; });
+    const c = document.createElement('canvas');
+    c.width = w * scale; c.height = h * scale;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    return { canvas: c, blob: await new Promise((ok) => c.toBlob(ok, 'image/png')) };
+  }
+  async function saveFile(filename, data) {
+    const st = $('saveStatus');
+    const blob = data instanceof Blob ? data : new Blob([data], { type: 'image/svg+xml' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    showStatus(st, filename + ' 저장했어요. 아이패드·폰은 "파일" 앱의 다운로드 폴더에 있어요.', 'ok');
+  }
+  $('svgBtn').onclick = () => saveFile(fileBase() + '.svg', FlatDraw.render(design.versions[current].garment));
+  $('pngBtn').onclick = async () => { const { blob } = await svgToPngBlob(2); saveFile(fileBase() + '.png', blob); };
+  $('pdfBtn').onclick = async () => {
+    if (!window.jspdf) { showStatus($('saveStatus'), 'PDF 도구를 불러오지 못했어요. PNG로 저장해 주세요.', 'err'); return; }
+    const { canvas } = await svgToPngBlob(2);
+    const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const pw = 297, ph = 210, m = 8;
+    const k = Math.min((pw - 2 * m) / 1536, (ph - 2 * m) / 1024);
+    const w = 1536 * k, h = 1024 * k;
+    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pw - w) / 2, (ph - h) / 2, w, h);
+    saveFile(fileBase() + '-A4.pdf', pdf.output('blob'));
+  };
+
+  // ---------------------------------------------------------------- my list (db, private per person)
+  const LIST_KEY = 'flatDesigns';
+  const readList = () => { try { return JSON.parse(store.get(LIST_KEY) || '[]'); } catch (e) { return []; } };
+  const writeList = (L) => { if (!store.set(LIST_KEY, JSON.stringify(L))) throw new Error('full'); renderList(); };
+  $('saveBtn').onclick = () => {
+    const st = $('saveStatus');
+    if (design.versions[current].example) { showStatus(st, '예시 그림은 보관하지 않아요. 새 옷을 그린 다음 눌러 주세요.', 'err'); return; }
+    const vers = design.versions.filter((v) => !v.example).slice(-12);
+    const L = readList();
+    if (!design.id) design.id = 'd' + Date.now();
+    const item = { id: design.id, name: design.name || '새 도식화', updatedAt: Date.now(), versions: vers };
+    const i = L.findIndex((x) => x.id === design.id);
+    if (i >= 0) L[i] = item; else L.push(item);
+    try { writeList(L); showStatus(st, '"' + item.name + '" 보관했어요 (V' + vers[vers.length - 1].n + '까지).', 'ok'); }
+    catch (e) { showStatus(st, '보관할 자리가 모자라요. 안 쓰는 도식화를 지워 주세요.', 'err'); }
+  };
+  function renderList() {
+    const box = $('list');
+    box.textContent = '';
+    const docs = readList().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    $('listHint').textContent = docs.length ? '누르면 열려요. 이 기기에만 보관돼요.' : '아직 보관한 도식화가 없어요. 그린 다음 "내 목록에 보관"을 누르세요.';
+    for (const x of docs) {
+      const row = document.createElement('div'); row.className = 'item';
+      const t = document.createElement('div'); t.className = 't';
+      const nm = document.createElement('div'); nm.textContent = x.name || '이름 없음';
+      const tg = document.createElement('div'); tg.className = 'tag';
+      const last = (x.versions || []).slice(-1)[0];
+      tg.textContent = (last ? 'V' + last.n + ' · ' : '') + new Date(x.updatedAt || 0).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
+      t.append(nm, tg);
+      const bs = document.createElement('div'); bs.className = 'row';
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'small'; open.textContent = '열기';
+      open.onclick = () => {
+        if (!(x.versions || []).length) return;
+        design = { id: x.id, name: x.name, versions: x.versions };
+        current = design.versions.length - 1; $('name').value = x.name || ''; render();
+        $('sheet').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      };
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'small'; del.textContent = '지우기';
+      del.onclick = () => {
+        if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = '정말 지우기'; return; }
+        writeList(readList().filter((y) => y.id !== x.id));
+        if (design.id === x.id) design.id = null;
+      };
+      bs.append(open, del);
+      row.append(t, bs);
+      box.appendChild(row);
+    }
+  }
+
+  // ---------------------------------------------------------------- start
+  renderSlots();
+  render();
+  showKey();
+  renderList();
+})();
+</script>
+
+</body></html>
